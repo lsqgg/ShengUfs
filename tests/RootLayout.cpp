@@ -105,6 +105,32 @@ int main(int argc,char **argv) {
   expect([&]{put32(manifest+8,2);put32(manifest+12,3);object(2,"OS",40960,4096);},true,5);        // name taken
   expect([&]{put32(manifest+8,2);put32(manifest+12,9);},true,2);
   expect([&]{put32(manifest+8,2);put32(manifest+12,3);object(2,"OS.vroot",40960,4096);put32(manifest+24+256+48,512);},true,7);
+  // Dual-boot: prefer "unixnu" over "userdata" when present, reject duplicate "unixnu".
+  {
+    fixture();
+    put64(entries+40,100);
+    uint8_t *u=entries+128;
+    u[0]=1; u[16]=3; put64(u+32,120); put64(u+40,506);
+    for(unsigned i=0;i<6;++i) u[56+2*i]="unixnu"[i];
+    userdata=120;
+    checksums();
+    RootLayout layout; const char *why=nullptr;
+    assert(findRootLayout(&layout,&why) && layout.userdataFirst==120 && layout.userdataLast==506 && layout.manifestStatus==0);
+  }
+  {
+    fixture();
+    memset(entries+56,0,72);
+    for(unsigned i=0;i<6;++i) entries[56+2*i]="unixnu"[i];
+    checksums();
+    RootLayout layout; const char *why=nullptr;
+    assert(findRootLayout(&layout,&why) && layout.userdataFirst==8 && layout.userdataLast==506 && layout.manifestStatus==0);
+  }
+  expect([]{
+    memset(entries+56,0,72);
+    for(unsigned i=0;i<6;++i) entries[56+2*i]="unixnu"[i];
+    memcpy(entries+128,entries,128);
+    put64(entries+40,100); put64(entries+128+32,101);
+  },false,0);
   // Bounded mutation pass checks parser memory safety, not semantic correctness.
   for(unsigned i=0;i<2048;++i) {
     fixture(); unsigned at=(i*313)%4064;manifest[at]^=uint8_t(1+(i%255));checksums();

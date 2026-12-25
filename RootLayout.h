@@ -105,8 +105,18 @@ static bool findRootLayout (RootLayout *layout, const char **why)
     *why = "GPT entries CRC";
     return false;
   }
-  static const char wanted[] = "userdata";
-  bool found = false;
+  auto matchName = [](const uint8_t *entry, const char *name, unsigned length) -> bool {
+    for (unsigned c = 0; c < length; c++) {
+      if (entry[56 + 2 * c] != static_cast<uint8_t> (name[c]) || entry[57 + 2 * c] != 0)
+        return false;
+    }
+    return true;
+  };
+  static const char wantedUnixnu[] = "unixnu";
+  static const char wantedUserdata[] = "userdata";
+  bool foundUnixnu = false, foundUserdata = false;
+  uint64_t unixnuFirst = 0, unixnuLast = 0;
+  uint64_t userdataFirst = 0, userdataLast = 0;
   for (uint32_t index = 0; index < count; index++) {
     const uint8_t *entry = gScratch + index * 128;
     if (!rootEntryUsed (entry)) continue;
@@ -122,24 +132,35 @@ static bool findRootLayout (RootLayout *layout, const char **why)
         return false;
       }
     }
-    bool match = true;
-    for (unsigned c = 0; c < sizeof (wanted); c++) {
-      if (entry[56 + 2 * c] != static_cast<uint8_t> (wanted[c]) || entry[57 + 2 * c] != 0) {
-        match = false;
-        break;
+    if (matchName (entry, wantedUnixnu, sizeof (wantedUnixnu))) {
+      if (foundUnixnu) {
+        *why = "duplicate unixnu partition";
+        return false;
       }
-    }
-    if (match) {
-      if (found) {
+      unixnuFirst = entryFirst;
+      unixnuLast = entryLast;
+      foundUnixnu = true;
+    } else if (matchName (entry, wantedUserdata, sizeof (wantedUserdata))) {
+      if (foundUserdata) {
         *why = "duplicate userdata partition";
         return false;
       }
-      layout->userdataFirst = le64 (entry + 32);
-      layout->userdataLast = le64 (entry + 40);
-      found = true;
+      userdataFirst = entryFirst;
+      userdataLast = entryLast;
+      foundUserdata = true;
     }
   }
-  if (!found || layout->userdataLast < layout->userdataFirst) {
+  if (foundUnixnu) {
+    layout->userdataFirst = unixnuFirst;
+    layout->userdataLast = unixnuLast;
+  } else if (foundUserdata) {
+    layout->userdataFirst = userdataFirst;
+    layout->userdataLast = userdataLast;
+  } else {
+    *why = "no userdata partition";
+    return false;
+  }
+  if (layout->userdataLast < layout->userdataFirst) {
     *why = "no userdata partition";
     return false;
   }
